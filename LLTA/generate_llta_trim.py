@@ -8,7 +8,7 @@ import math
 import sharpy.sharpy_main 
 import argparse
 
-case_name = 'llta_9ms_aeroelastic_unclamped_2'
+case_name = 'llta_9ms_aeroelastic_unclamped_num-evals-9000_mstar_167'
 route = os.path.dirname(os.path.realpath(__file__)) + '/'
 
 #Added for doing a u_inf sweep (but trim position might be different???)
@@ -175,7 +175,9 @@ m_bar_tail = llta.m_bar_tail
 #j_bar_tail = 1600 * ((np.pi / 32) * ((0.01414**4)-(0.01176**4))) # SPAR J -> material density * (pi/32)*(OD^4-ID^4) rotational inertia per unit length (all three rotational DOFs), was carried over from generate_hale -> 0.08 (not correct) 
 
 # lumped masses
-n_lumped_mass = 7
+n_lumped_mass = 7 # was 7, before payload movement investigation (total payload bay is split into 2, see below)
+#d = 0.6 # m, fore/aft offset of each payload half
+
 lumped_mass_nodes = np.zeros((n_lumped_mass,), dtype=int)
 lumped_mass = np.zeros((n_lumped_mass,))
 lumped_mass_position = np.zeros((n_lumped_mass, 3))
@@ -186,6 +188,18 @@ lumped_mass_nodes[0] = 0 # attached to node 0
 lumped_mass[0] = llta.mass_prop + llta.mass_batteries + llta.mass_pixhawk # Prop, batteries, pixhawk
 lumped_mass_position[0] = llta.payload_bay # Offset position of payload (forward of node 0, so -ve y axis), average of positions
 lumped_mass_inertia[0] = np.diag([3.46e-3, 1.07e-3, 3.49e-3]) # Pre-split of avionics = np.diag([0.001179, 0.005401, 0.005436]) # Combined forward fuselage — propeller + battery + electronics. Parallel axis theorem applied to combined CG at x = -0.2384 m
+
+'''# SPLIT PAYLOAD MASS (alternative to above block)
+payload_m = llta.mass_prop + llta.mass_batteries + llta.mass_pixhawk
+payload_I = np.diag([3.46e-3, 1.07e-3, 3.49e-3])
+lumped_mass[0] = payload_m / 2
+lumped_mass_position[0] = [0, llta.payload_bay[1] + d, 0]
+lumped_mass_inertia[0] = payload_I / 2
+
+lumped_mass_nodes[7] = 0
+lumped_mass[7] = payload_m / 2
+lumped_mass_position[7] = [0, llta.payload_bay[1] - d, 0]
+lumped_mass_inertia[7] = payload_I / 2'''
 
 # lumped masses - additional avionics (node 0)
 lumped_mass_nodes[1] = 0 # attached to node 0
@@ -251,7 +265,7 @@ WAKE_SPANS_BEYOND_AFT = 2
 x_wing_te   = (1 - ea_main) * chord_main                    # wing TE aft of spar
 x_aft_te    = length_fuselage + (1 - ea_tail) * chord_tail  # tail/fin TE
 wake_length = (x_aft_te - x_wing_te) + WAKE_SPANS_BEYOND_AFT * llta.span_main
-mstar = int(np.ceil(wake_length / (u_inf * dt)))            # u_inf*dt = wake panel length
+mstar = 167 #int(np.ceil(wake_length / (u_inf * dt)))            # u_inf*dt = wake panel length
 print(f"Wake: {wake_length:.2f} m -> mstar = {mstar}")
 
 # END OF INPUT-----------------------------------------------------------------
@@ -1128,7 +1142,7 @@ def generate_solver_file():
                                        #'display_root_locus': 'off', # Not set in Horton example, what is the default?
                                        'frequency_cutoff': 0,
                                        'export_eigenvalues': True, # Not set in Horton example, what is the default?
-                                       'num_evals': 400, #previously 400
+                                       'num_evals': 9000, #previously 400
                                        #'reference_velocity': u_inf,
                                        #'velocity_analysis': [5, 10, 16],
                                        'print_info': True} # was 40, Set to 100 in Horton example

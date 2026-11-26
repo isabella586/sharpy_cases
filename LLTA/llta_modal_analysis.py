@@ -44,7 +44,7 @@ import matplotlib.pyplot as plt
 # =====================================================================================
 # CONFIG - edit for each run
 # =====================================================================================
-CASE_NAME = 'llta_9ms_aeroelastic_unclamped'
+CASE_NAME = 'llta_9ms_aeroelastic_unclamped_num-evals-9000'
 MODEL_TAG = 'M2 - section inertias'
 CASE_ROUTE = os.path.dirname(os.path.realpath(__file__))        # folder holding <case>.fem.h5
 OUTPUT_ROUTE = os.path.join(CASE_ROUTE, 'output', CASE_NAME)       # SHARPy output folder for this case
@@ -64,7 +64,7 @@ REFERENCE_STABILITY_DIR = None  # stability folder of a LOW-DENSITY run of the s
 WAKE_STRUCT_FRACTION = 1e-11 # eigenvectors with less structural content than this are labelled wake (aero) states
 FLIGHT_MIN_STRUCT_FRACTION = 1e-4  # heave/pitch-dominated eigenvalues below this are wake-ladder states
 UNWARP_FREQUENCIES = True    # undo the discrete-time frequency compression: s = (2/dt) tanh(s_obs dt/2)
-SHOW_WAKE_STATES = False     # clean eigenvalue figures only; the diagnostic figure always shows the wake states
+SHOW_WAKE_STATES = True     # clean eigenvalue figures only; the diagnostic figure always shows the wake states
 ELASTIC_ZOOM_FMAX = 10.5     # Hz, upper limit of the clean low-frequency elastic figure
 FLIGHT_ZOOM = dict(fmax=2.75, re_min=-17.0)  # clean flight-dynamics figure: damped-frequency and real-part limits
 # Flight-dynamics modes are NOT identified by this script. They are identified in mode_contributions_restructured.py
@@ -72,7 +72,7 @@ FLIGHT_ZOOM = dict(fmax=2.75, re_min=-17.0)  # clean flight-dynamics figure: dam
 # as SHARPy eigenvalues (rad/s, as in aeroelastic_eigenvalues.dat). Only these get a flight-mode name; every other
 # rigid-dominated pole is drawn as a plain diamond and reported as 'rigid-body pole, not identified'.
 IDENTIFIED_FLIGHT_MODES = {
-    'llta_9ms_aeroelastic_unclamped': [('Phugoid', -0.0185 + 0.6518j),        # mode_contributions, 4-5 Nov 2026
+    'llta_9ms_aeroelastic_unclamped_linear_control': [('Phugoid', -0.0185 + 0.6518j),        # mode_contributions, 4-5 Nov 2026
                                        ('Spiral', -0.1070 + 0.0j),            # (mstar 100 / 146 / 167 / 250)
                                        ('Dutch roll', -0.4718 + 2.7412j)],
 }
@@ -1470,7 +1470,10 @@ def plot_elastic_zoom_paper(rows, trk, freq_struct, lin, outdir):
     with plt.rc_context(paper_rc()):
         fig, ax = plt.subplots(figsize=(PAPER_FIG_WIDTH_IN, 0.62 * PAPER_FIG_WIDTH_IN))
         labels, obs = _draw_eigs(ax, rows, trk, freq_struct, ELASTIC_ZOOM_FMAX, show_wake=SHOW_WAKE_STATES,
-                                 show_unpaired=False)
+                         show_unpaired=False)
+        ax.set_ylim(0, ELASTIC_ZOOM_FMAX)          # y = 0 on the bottom frame
+        for coll in ax.collections:                # keep markers sitting on y = 0 from being cut in half
+            coll.set_clip_on(False)
         ax.axvline(0, color='0.6', lw=0.5, zorder=0)
         ax.set_xlabel(r'Real part, $\mathrm{Re}(\lambda)$ (s$^{-1}$)', color='k')
         ax.set_ylabel(r'Damped frequency, $\mathrm{Im}(\lambda)/2\pi$ (Hz)', color='k')
