@@ -8,7 +8,7 @@ import math
 import sharpy.sharpy_main 
 import argparse
 
-case_name = 'llta_9ms_aeroelastic_unclamped_num-evals-9000_mstar_167'
+case_name = 'llta_9ms_aeroelastic_unclamped_krylov_rom'
 route = os.path.dirname(os.path.realpath(__file__)) + '/'
 
 #Added for doing a u_inf sweep (but trim position might be different???)
@@ -265,7 +265,7 @@ WAKE_SPANS_BEYOND_AFT = 2
 x_wing_te   = (1 - ea_main) * chord_main                    # wing TE aft of spar
 x_aft_te    = length_fuselage + (1 - ea_tail) * chord_tail  # tail/fin TE
 wake_length = (x_aft_te - x_wing_te) + WAKE_SPANS_BEYOND_AFT * llta.span_main
-mstar = 167 #int(np.ceil(wake_length / (u_inf * dt)))            # u_inf*dt = wake panel length
+mstar = int(np.ceil(wake_length / (u_inf * dt)))            # u_inf*dt = wake panel length
 print(f"Wake: {wake_length:.2f} m -> mstar = {mstar}")
 
 # END OF INPUT-----------------------------------------------------------------
@@ -934,6 +934,8 @@ def build_polar_from_aswing(dclda, cl_max, cl_min, aoa_l0_deg,
 def generate_solver_file():
     file_name = route + '/' + case_name + '.sharpy'
     settings = dict()
+    rom_settings = dict()
+
     settings['SHARPy'] = {'case': case_name,
                           'route': route,
                           'flow': flow,
@@ -1110,6 +1112,15 @@ def generate_solver_file():
                                 #'dt': dt,    # Not defined for Horton example, what is the default?
                                 } 
 
+    k_points = [0] # Expansion points as reduced frequencies k = omega * c_ref / (2 u_inf)
+    
+    rom_settings = {'algorithm': 'mimo_rational_arnoldi',
+                    'r': 6,                                         # Moments matched per expansion point
+                    'frequency': 2 * u_inf * np.asarray(k_points) / chord_main,  # rad/s, continuous-time interpolation points
+                    'single_side': 'observability',                 # one-sided projection
+                    'print_info': True,
+                    'restart_arnoldi': False,}                      # True: retry with r -= 1 if the ROM is unstable
+    
     settings['LinearAssembler'] = {'linear_system': 'LinearAeroelastic',
                                    'linear_system_settings': {
                                        'beam_settings': {'modal_projection': True,
@@ -1127,12 +1138,15 @@ def generate_solver_file():
                                        'aero_settings': {'dt': dt,
                                                          'integr_order': 2,
                                                          'density': rho,
-                                                         'remove_predictor': False,
-                                                         'use_sparse': 'off', # Was True, set to 'off' in Horton example
-                                                         'remove_inputs': ['u_gust'],},
+                                                         'remove_predictor': False, # Default is true, originally set to False - need to understand/look into. Affects when the input is applied
+                                                         'use_sparse': 'True', # Was True, set to 'off' in Horton example. Storage format of full-order UVLM. Keep True for Krylov ROM method
+                                                         'remove_inputs': ['u_gust'], # Currently gust agnostic. Impacts what the ROM is handed - here ROM built on system without the gust input
+                                                         'rom_method': ['Krylov'],
+                                                         'rom_method_settings': {'Krylov': rom_settings},
                                                          #'ScalingDict': {'length': 0.5 * chord_main, # For non-dimensional aerodynamic model for velocity sweep at set trim
                                                          #                'speed': u_inf,
                                                          #                'density': rho}},
+                                                        },
                                        'track_body': 'on', # Turned off for clamped run. Added setting in Horton example
                                        'use_euler': 'on',} # Turned off for clamped run. Added setting in Horton example
                                         }
