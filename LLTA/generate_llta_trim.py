@@ -8,7 +8,7 @@ import math
 import sharpy.sharpy_main 
 import argparse
 
-case_name = 'llta_natural_modes_fuselage_stiffness'
+case_name = 'llta_9ms_aeroelastic_unclamped_krylov_rom'
 route = os.path.dirname(os.path.realpath(__file__)) + '/'
 
 #Added for doing a u_inf sweep (but trim position might be different???)
@@ -162,7 +162,7 @@ print("Offset of CG from elastic axis for main wing is:", cg_offset_main)
 
 length_fuselage = llta.length_fuselage
 offset_fuselage = 0                       # This is a fuselage that is angled - currently not needed
-sigma_fuselage = 1.4                      # Scaling factor on top of sigma for fuselage stiffness - Voltitude assume same across board
+#sigma_fuselage = 1.4                      # Scaling factor on top of sigma for fuselage stiffness - Voltitude assume same across board
 m_bar_fuselage = llta.m_bar_fuselage
 j_bar_fuselage = llta.j_bar_fuselage # SPAR J -> material density * (pi/32)*(OD^4-ID^4) rotational inertia per unit length (all three rotational DOFs), was carried over from generate_hale -> 0.08 (not correct) 
 
@@ -175,7 +175,9 @@ m_bar_tail = llta.m_bar_tail
 #j_bar_tail = 1600 * ((np.pi / 32) * ((0.01414**4)-(0.01176**4))) # SPAR J -> material density * (pi/32)*(OD^4-ID^4) rotational inertia per unit length (all three rotational DOFs), was carried over from generate_hale -> 0.08 (not correct) 
 
 # lumped masses
-n_lumped_mass = 7
+n_lumped_mass = 7 # was 7, before payload movement investigation (total payload bay is split into 2, see below)
+#d = 0.6 # m, fore/aft offset of each payload half
+
 lumped_mass_nodes = np.zeros((n_lumped_mass,), dtype=int)
 lumped_mass = np.zeros((n_lumped_mass,))
 lumped_mass_position = np.zeros((n_lumped_mass, 3))
@@ -186,6 +188,18 @@ lumped_mass_nodes[0] = 0 # attached to node 0
 lumped_mass[0] = llta.mass_prop + llta.mass_batteries + llta.mass_pixhawk # Prop, batteries, pixhawk
 lumped_mass_position[0] = llta.payload_bay # Offset position of payload (forward of node 0, so -ve y axis), average of positions
 lumped_mass_inertia[0] = np.diag([3.46e-3, 1.07e-3, 3.49e-3]) # Pre-split of avionics = np.diag([0.001179, 0.005401, 0.005436]) # Combined forward fuselage — propeller + battery + electronics. Parallel axis theorem applied to combined CG at x = -0.2384 m
+
+'''# SPLIT PAYLOAD MASS (alternative to above block)
+payload_m = llta.mass_prop + llta.mass_batteries + llta.mass_pixhawk
+payload_I = np.diag([3.46e-3, 1.07e-3, 3.49e-3])
+lumped_mass[0] = payload_m / 2
+lumped_mass_position[0] = [0, llta.payload_bay[1] + d, 0]
+lumped_mass_inertia[0] = payload_I / 2
+
+lumped_mass_nodes[7] = 0
+lumped_mass[7] = payload_m / 2
+lumped_mass_position[7] = [0, llta.payload_bay[1] - d, 0]
+lumped_mass_inertia[7] = payload_I / 2'''
 
 # lumped masses - additional avionics (node 0)
 lumped_mass_nodes[1] = 0 # attached to node 0
@@ -917,6 +931,8 @@ def build_polar_from_aswing(dclda, cl_max, cl_min, aoa_l0_deg,
 def generate_solver_file():
     file_name = route + '/' + case_name + '.sharpy'
     settings = dict()
+    rom_settings = dict()
+
     settings['SHARPy'] = {'case': case_name,
                           'route': route,
                           'flow': flow,
@@ -1004,13 +1020,12 @@ def generate_solver_file():
                                                   'gravity_on': gravity,
                                                   'gravity': 9.81,
                                                   'num_steps': n_tstep,
-                                                  'dt': dt,
-                                                  'initial_velocity': u_inf * int(free_flight)}
+                                                  'dt': dt}
 
     
     #Solver settings for modal analysis - all settings delcared and set to defaults - [COMPARE AGAINST GENERATE_HALE_INTERIM]
     settings['Modal'] = {'print_info': True,
-                         'rigid_body_modes': True, #generate_hale.py set to True
+                         'rigid_body_modes': True, #Set to false for clamped cases. Generate_hale.py set to True
                          'use_undamped_modes': True,
                          'NumLambda': 30, #generate_hale.py set to 30, this doubles if use_undamped_modes is set to False
                          'write_modes_vtk': True,
@@ -1023,7 +1038,7 @@ def generate_solver_file():
                          #'max_rotation_deg': 15.0, # Not defined in Horton example, what is the default?
                          #'max_displacement': 0.15, # Not defined in Horton example, what is the default?
                          #'use_custom_timestep': -1, # Not defined in Horton example, what is the default?
-                         'rigid_modes_ppal_axes': True, # Not defined in Horton example, what is the default?
+                         'rigid_modes_ppal_axes': True, # Set to false for clamped cases. Not defined in Horton example, what is the default?
                          'rigid_modes_cg': False} # False in Horton example - NOTE: this is not implemented in SHARPy (according to modal.py comments)
 
     relative_motion = 'off'
@@ -1034,7 +1049,7 @@ def generate_solver_file():
                             'convection_scheme': 2, # set by 'wake_type' in Horton example
                             'gamma_dot_filtering': 3, # Was set at 6, changed to 3 in Horton example
                             'velocity_field_generator': 'SteadyVelocityField', # Was GustVelocityField, changed to Steady velocity field used in Horton example
-                            'velocity_field_input': {'u_inf': u_inf*0, # Was u_inf previously, changed to match Horton example, previously int(not free_flight) * u_inf, 0 in Horton example
+                            'velocity_field_input': {'u_inf': int(not free_flight)*u_inf, #u_inf*0, # Was u_inf previously, changed to match Horton example, previously int(not free_flight) * u_inf, 0 in Horton example
                                                      'u_inf_direction': [1., 0, 0],},
                                                      #'gust_shape': '1-cos', # Not used in Horton example
                                                      #'gust_parameters': {'gust_length': gust_length, # Not used in Horton example
@@ -1094,6 +1109,15 @@ def generate_solver_file():
                                 #'dt': dt,    # Not defined for Horton example, what is the default?
                                 } 
 
+    k_points = [0] # Expansion points as reduced frequencies k = omega * c_ref / (2 u_inf)
+    
+    rom_settings = {'algorithm': 'mimo_rational_arnoldi',
+                    'r': 6,                                         # Moments matched per expansion point
+                    'frequency': 2 * u_inf * np.asarray(k_points) / chord_main,  # rad/s, continuous-time interpolation points
+                    'single_side': 'observability',                 # one-sided projection
+                    'print_info': True,
+                    'restart_arnoldi': False,}                      # True: retry with r -= 1 if the ROM is unstable
+    
     settings['LinearAssembler'] = {'linear_system': 'LinearAeroelastic',
                                    'linear_system_settings': {
                                        'beam_settings': {'modal_projection': True,
@@ -1111,22 +1135,31 @@ def generate_solver_file():
                                        'aero_settings': {'dt': dt,
                                                          'integr_order': 2,
                                                          'density': rho,
-                                                         'remove_predictor': False,
-                                                         'use_sparse': 'off', # Was True, set to 'off' in Horton example
-                                                         'remove_inputs': ['u_gust']},
-                                       'track_body': 'on', # Added setting in Horton example
-                                       'use_euler': 'on', # Added setting in Horton example
-                                   }}
+                                                         'remove_predictor': False, # Default is true, originally set to False - need to understand/look into. Affects when the input is applied
+                                                         'use_sparse': 'True', # Was True, set to 'off' in Horton example. Storage format of full-order UVLM. Keep True for Krylov ROM method
+                                                         'remove_inputs': ['u_gust'], # Currently gust agnostic. Impacts what the ROM is handed - here ROM built on system without the gust input
+                                                         'rom_method': ['Krylov'],
+                                                         'rom_method_settings': {'Krylov': rom_settings},
+                                                         #'ScalingDict': {'length': 0.5 * chord_main, # For non-dimensional aerodynamic model for velocity sweep at set trim
+                                                         #                'speed': u_inf,
+                                                         #                'density': rho}},
+                                                        },
+                                       'track_body': 'on', # Turned off for clamped run. Added setting in Horton example
+                                       'use_euler': 'on',} # Turned off for clamped run. Added setting in Horton example
+                                        }
 
     settings['AsymptoticStability'] = {'target_system': ['aeroelastic'],
-                                       #'modes_to_plot': [], # Not set in Horton example, what is the default?
+                                       'modes_to_plot': [11, 12], # Not set in Horton example, what is the default?
                                        #'display_root_locus': 'off', # Not set in Horton example, what is the default?
                                        'frequency_cutoff': 0,
                                        'export_eigenvalues': True, # Not set in Horton example, what is the default?
-                                       'num_evals': 400,
+                                       'num_evals': 9000, #previously 400
+                                       #'reference_velocity': u_inf,
+                                       #'velocity_analysis': [5, 10, 16],
                                        'print_info': True} # was 40, Set to 100 in Horton example
     
-    settings['SaveData'] = {'save_aero': True}
+    settings['SaveData'] = {'save_aero': True,
+                            'save_linear': True,}
 
     settings['LiftDistribution'] = {'rho': rho}
 
