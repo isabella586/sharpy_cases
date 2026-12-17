@@ -314,11 +314,8 @@ print("The total number of nodes is:", n_node)
 # stiffness and mass matrices
 n_stiffness = 4
 base_stiffness_main = sigma * np.diag([ea, ga, ga, gj, eiy, eiz])
-#base_stiffness_fuselage = base_stiffness_main.copy() * sigma_fuselage
 base_stiffness_fuselage = np.diag([ea, ga, ga, llta.gj_fuselage, llta.eiy_fuselage, llta.eiz_fuselage])
-#base_stiffness_fuselage[4, 4] = base_stiffness_fuselage[5, 5] 
 base_stiffness_tail = base_stiffness_main.copy() * sigma_tail
-#base_stiffness_tail[4, 4] = base_stiffness_tail[5, 5] 
 
 n_mass = 4
 # This was the original (and only line) -> base_mass_main = np.diag([m_bar_main, m_bar_main, m_bar_main, j_bar_main, 0.5 * j_bar_main, 0.5 * j_bar_main])
