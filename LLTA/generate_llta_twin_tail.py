@@ -3,13 +3,13 @@ import h5py as h5
 import numpy as np
 import os
 import sharpy.utils.algebra as algebra
-import llta_full_scale_geometry as fs
+import llta_twin_tail_geometry as twin
 import math
 import sharpy.sharpy_main 
 import argparse
 
-# FULL-SCALE TWIN-TAIL PROTOTYPE (Voltitude HALE). Derived from generate_llta_trim.py (LLTA, 1/3 scale, single boom).
-# Geometry/mass/stiffness come from llta_fullscale_geometry.py - see the GAP REGISTER at the top of that file.
+# TWIN-TAIL LLTA PROTOTYPE. Derived from generate_llta_trim.py (LLTA, 1/3 scale, single boom).
+# Geometry/mass/stiffness come from llta_twin_tail_geometry.py - see the GAP REGISTER at the top of that file.
 # Topology: wing (R/L, with dihedral) + centre pod at node 0 + TWO tail booms attached at the dihedral kinks,
 #           each boom carrying a fin/rudder and a tailplane/elevator centred on the boom.
 case_name = 'llta_llta_twin_tail'
@@ -87,7 +87,7 @@ u_inf = 9                                 # Freestream velocity (SI units) [GAP-
 rho = 1.225                                              # Density (SI units) - 400ft flight test is 1.231 kg/m3 density. Sea level 1.225. 10km 0.4137
 
 # trim sigma = 1.5                                      # What is this?
-alpha = 0 #fs.alpha_deg * np.pi / 180                    # Angle of attack (rad)
+alpha = 0 #twin.alpha_deg * np.pi / 180                    # Angle of attack (rad)
 beta = 0 # Side slip angle                              # Side slip angle (rad)
 roll = 0 # Wings level                                  # Initial/static roll angle (rad) - wings level
 gravity = True
@@ -106,10 +106,10 @@ y_coord_elevators =
 cs_deflection = 0 #-3 * np.pi / 180 #-2.08 * np.pi / 180                  # [NEEDS WORK] Control surface delfection (degrees to radians)
 rudder_static_deflection = 0.0                          # Needed?
 rudder_step = 0.0 * np.pi / 180                         # Needed? Step input to rudder (fin-tail coupling?)
-thrust = 1 * fs.s_force # initial guess only (N): LLTA guess of 1 N x scale^3. Trim solves for the real value. [GAP-7] single thrust vector at node 0
+thrust = 0.5 # initial guess only (N PER MOTOR). Trim solves for the real value. Applied at the two pod motor nodes
 sigma = 1                                               # Stiffness scaling factor. Previously 1.5
-lambda_dihedral = fs.lambda_dihedral * np.pi / 180    # Dihedral angle (rad) [GAP-10]
-#alpha_zero_lift = fs.zero_alpha * np.pi / 180         # Zero alpha - NOT USED, called directly from llta_geometry.py
+lambda_dihedral = twin.lambda_dihedral * np.pi / 180    # Dihedral angle (rad) [GAP-10]
+#alpha_zero_lift = twin.zero_alpha * np.pi / 180         # Zero alpha - NOT USED, called directly from llta_geometry.py
 
 '''"Not needed for trim"
 # gust settings
@@ -128,10 +128,14 @@ num_cores = 2
 
 # MODEL GEOMETRY
 # aero
-chord_main = fs.chord_main 
-chord_tail = fs.chord_tail
-chord_fin = fs.chord_fin 
-reference_area = fs.chord_main * fs.span_main # full aircraft
+chord_main = twin.chord_main 
+chord_tail = twin.chord_tail
+chord_fin = twin.chord_fin 
+reference_area = twin.chord_main * twin.span_projected # .asw convention: chord x projected span (Sref 0.83, Bref 3.7)
+b_ref = twin.span_projected
+c_ref = twin.chord_main
+wing_incidence = np.deg2rad(twin.wing_incidence_deg) # aero twist of the wing panels (rad). Sign checked in the aero grid, see TWIST_SIGN
+TWIST_SIGN = -1.0                                    # SHARPy aero twist is positive nose DOWN (checked in the aero grid: TE above LE for +twist), so -1 gives +5 deg nose-up incidence
 
 dclda_wing = 4.97
 cl_max_wing = 1.34
@@ -149,88 +153,44 @@ cl_min_fin = -0.7
 aoa_l0_deg_fin = 0
 
 # beam
-span_main = fs.span_main / 2  # Semi-span
-lambda_main = fs.lambda_main
-ea_main = fs.ea_main #* chord_main  ????       # [OPEN - IS THIS SET CORRECTLY?] Position of elastic axis (as % of chord?) 
+span_main = twin.span_main / 2  # Semi-span
+lambda_main = twin.lambda_main
+ea_main = twin.ea_main #* chord_main  ????       # [OPEN - IS THIS SET CORRECTLY?] Position of elastic axis (as % of chord?) 
 
-ea = fs.ea                            # Axial stiffness
-ga = fs.ga                            # Shear stiffness
-gj = fs.gj                            # Torsional stiffness
-eiy = fs.eiy                          # Bending stiffness around the flapwise diration
-eiz = fs.eiz                          # Bending stiffness around the edgewise direction
+ea = twin.ea                            # Axial stiffness
+ga = twin.ga                            # Shear stiffness
+gj = twin.gj                            # Torsional stiffness
+eiy = twin.eiy                          # Bending stiffness around the flapwise diration
+eiz = twin.eiz                          # Bending stiffness around the edgewise direction
 
-m_bar_main = fs.m_bar_main
-# j_bar_main = fs.j_bar_main   # Baseline value before updates (introduced j_spanwise_main, j_chordwise_main, j_normal_main       
-cg_offset_main = fs.cg_offset_main # Added during investigation of mass matrix and missing coupling terms. This is the CG offset from the elastic axis (+ve aft of EA)
+m_bar_main = twin.m_bar_main
+# j_bar_main = twin.j_bar_main   # Baseline value before updates (introduced j_spanwise_main, j_chordwise_main, j_normal_main       
+cg_offset_main = twin.cg_offset_main # Added during investigation of mass matrix and missing coupling terms. This is the CG offset from the elastic axis (+ve aft of EA)
 print("Offset of CG from elastic axis for main wing is:", cg_offset_main)
 
 # Twin tail booms (the single LLTA fuselage becomes two identical booms, one at each wing dihedral kink)
-length_boom = fs.length_boom
-offset_boom = fs.offset_boom_z            # Vertical offset of the boom end from the wing plane [GAP-11] - currently 0
+length_boom = twin.length_boom
+offset_boom = twin.offset_boom_z          # Vertical offset of the boom end from the wing plane [GAP-11] - currently 0
 sigma_boom = 1.4                          # (unused) Scaling factor on top of sigma for boom stiffness
-m_bar_boom = fs.m_bar_boom
-j_bar_boom = fs.j_bar_boom # Boom tube J, scaled from the LLTA spar tube
+m_bar_boom = twin.m_bar_boom
+j_bar_boom = twin.j_bar_boom # Boom tube J, scaled from the LLTA spar tube
 
-span_tail = fs.span_tail / 2              # Half span of EACH tailplane (each tailplane is centred on its boom)
-ea_tail = fs.ea_tail
-fin_height = fs.fin_height
-ea_fin = fs.ea_fin
+span_tail = twin.span_tail / 2              # Half span of EACH tailplane (each tailplane is centred on its boom)
+ea_tail = twin.ea_tail
+fin_height = twin.fin_height
+ea_fin = twin.ea_fin
 sigma_tail = 1                          # Scaling factor on top of sigma for fuselage stiffness - Voltitude assume same across board
-m_bar_tail = fs.m_bar_tail
+m_bar_tail = twin.m_bar_tail
 #j_bar_tail = 1600 * ((np.pi / 32) * ((0.01414**4)-(0.01176**4))) # SPAR J -> material density * (pi/32)*(OD^4-ID^4) rotational inertia per unit length (all three rotational DOFs), was carried over from generate_hale -> 0.08 (not correct) 
 
-# lumped masses - all LLTA values scaled in llta_fullscale_geometry.py (mass x scale^3, position x scale) and inertias x scale^5 here [GAP-6]
-# Outboard pods (boom attachment points) carry no lumped mass yet - no data.
-n_lumped_mass = 7
+# lumped masses - the .asw point masses, each attached to the nearest structural node (done in generate_fem)
+lumped_mass_list = twin.lumped_mass_list
+n_lumped_mass = len(lumped_mass_list)
 lumped_mass_nodes = np.zeros((n_lumped_mass,), dtype=int)
 lumped_mass = np.zeros((n_lumped_mass,))
-lumped_mass_position = np.zeros((n_lumped_mass, 3))
+lumped_mass_position = np.zeros((n_lumped_mass, 3))     # Offset from the node, material FoR
+lumped_mass_x_A = np.zeros((n_lumped_mass,))            # A-frame x of each mass, for report_mass_and_cg()
 lumped_mass_inertia = np.zeros((n_lumped_mass, 3, 3))
-
-# lumped masses - payload bay (node 0)
-lumped_mass_nodes[0] = 0 # attached to node 0
-lumped_mass[0] = fs.mass_prop + fs.mass_batteries + fs.mass_pixhawk # Prop, batteries, pixhawk
-lumped_mass_position[0] = fs.payload_bay # Offset position of payload (forward of node 0, so -ve y axis), average of positions
-lumped_mass_inertia[0] = fs.s_inertia * np.diag([3.46e-3, 1.07e-3, 3.49e-3]) # Pre-split of avionics = np.diag([0.001179, 0.005401, 0.005436]) # Combined forward fuselage — propeller + battery + electronics. Parallel axis theorem applied to combined CG at x = -0.2384 m
-
-# lumped masses - additional avionics (node 0)
-lumped_mass_nodes[1] = 0 # attached to node 0
-lumped_mass[1] = fs.mass_additional # 0.54 discrepancy
-lumped_mass_position[1] = fs.additional_avionics # Offset position of additional avionics - NOTE: NO OFFSET. [0, 0, 0] in llta_geometry.py
-lumped_mass_inertia[1] = fs.s_inertia * np.diag([0.0, 0.0, 0.0]) # Placeholder - if spread along wing this will change and affect roll.
-
-# lumped masses - right wing (node 4 and 16)
-lumped_mass_nodes[2] = 4 # attached to node 4
-lumped_mass[2] = fs.mass_launch_handle
-lumped_mass_position[2] = fs.right_handle_pos # Material FoR, inwards of node 4, -ve local x axis
-lumped_mass_inertia[2] = fs.s_inertia * np.diag([1.814e-05, 2.294e-06, 1.814e-05]) # Launch handle (cylinder, spanwise axis) - negligable, not expected to affect results
-
-lumped_mass_nodes[3] = 16 # attached to node 16
-lumped_mass[3] = fs.mass_camera
-lumped_mass_position[3] = fs.camera_pos
-lumped_mass_inertia[3] = fs.s_inertia * np.diag([3.143e-06, 3.780e-06, 4.800e-06]) # Camera (box 40x35x25 mm) - negligable, not expected to affect results
-
-# lumped masses - left wing (node 20 and 32)
-lumped_mass_nodes[4] = 20 # attached to node 20
-lumped_mass[4] = fs.mass_launch_handle
-lumped_mass_position[4] = fs.left_handle_pos # Material FoR, inwards of node 20, -ve local x axis
-lumped_mass_inertia[4] = fs.s_inertia * np.diag([1.814e-05, 2.294e-06, 1.814e-05]) # Launch handle (mirror of [1]) - negligable, not expected to affect results
-
-lumped_mass_nodes[5] = 32 # attached to node 32
-lumped_mass[5] = fs.mass_camera_counter
-lumped_mass_position[5] = fs.camera_counter_pos
-lumped_mass_inertia[5] = fs.s_inertia * np.diag([3.143e-06, 3.780e-06, 4.800e-06]) # Same as camera estimates
-
-# lumped masses - pod structure (node 0)
-lumped_mass_nodes[6] = 0 # attached to node 0
-lumped_mass[6] = fs.mass_pod_struct
-lumped_mass_position[6] = fs.pod_structure
-lumped_mass_inertia[6] = fs.s_inertia * np.diag([8.71e-4, 6.33e-5, 8.71e-4])
-
-
-print("These are the lumped masses",lumped_mass)
-print("These are the lumped mass nodes",lumped_mass_nodes) #Added
-print("These are the lumped mass positions wrt their nodes", lumped_mass_position)
 
 # DISCRETISATION
 # spatial discretisation
@@ -256,7 +216,7 @@ WAKE_SPANS_BEYOND_AFT = 2
 
 x_wing_te   = (1 - ea_main) * chord_main                    # wing TE aft of spar
 x_aft_te    = length_boom + (1 - ea_tail) * chord_tail  # tail/fin TE
-wake_length = (x_aft_te - x_wing_te) + WAKE_SPANS_BEYOND_AFT * fs.span_main
+wake_length = (x_aft_te - x_wing_te) + WAKE_SPANS_BEYOND_AFT * twin.span_main
 mstar = int(np.ceil(wake_length / (u_inf * dt)))            # u_inf*dt = wake panel length
 print(f"Wake: {wake_length:.2f} m -> mstar = {mstar}")
 
@@ -310,15 +270,13 @@ y_boom = span_main1                     # Spanwise station of the booms = inner 
 n_stiffness = 4
 base_stiffness_main = sigma * np.diag([ea, ga, ga, gj, eiy, eiz])
 #base_stiffness_boom = base_stiffness_main.copy() * sigma_boom
-base_stiffness_boom = np.diag([ea, ga, ga, fs.gj_boom, fs.eiy_boom, fs.eiz_boom])
-base_stiffness_boom[4, 4] = base_stiffness_boom[5, 5] 
-base_stiffness_tail = base_stiffness_main.copy() * sigma_tail
-base_stiffness_tail[4, 4] = base_stiffness_tail[5, 5] 
+base_stiffness_boom = np.diag([ea, ga, ga, twin.gj_boom, twin.eiy_boom, twin.eiz_boom])
+base_stiffness_tail = base_stiffness_main.copy() * sigma_tail # EIy and EIz both come from the .asw (EIcc = EInn); no copying between them
 
 n_mass = 4
 # This was the original (and only line) -> base_mass_main = np.diag([m_bar_main, m_bar_main, m_bar_main, j_bar_main, 0.5 * j_bar_main, 0.5 * j_bar_main])
 
-base_mass_main_right = np.diag([m_bar_main, m_bar_main, m_bar_main, fs.j_spanwise_main, fs.j_chordwise_main, fs.j_normal_main])
+base_mass_main_right = np.diag([m_bar_main, m_bar_main, m_bar_main, twin.j_spanwise_main, twin.j_chordwise_main, twin.j_normal_main])
 base_mass_main_right[2, 3] = -m_bar_main * cg_offset_main   # trans_z / torsion coupling (vertical translation - twist)
 base_mass_main_right[3, 2] = -m_bar_main * cg_offset_main   # symmetric (matrix must be symmetric)
 base_mass_main_right[0, 5] = m_bar_main * cg_offset_main
@@ -326,11 +284,11 @@ base_mass_main_right[5, 0] = m_bar_main * cg_offset_main
 
 # Parallel axis theorem on inertia terms because j_XXX_main is just the wing's polar moment of inertia about it's own centroid.
 # Mass matrix rotational block needs to be the inertia about the reference/elastic axis. Given the ccg_offset, this needs to be updated.
-base_mass_main_right[3, 3] = fs.j_spanwise_main + m_bar_main * cg_offset_main**2      # torsion inertia, parallel-axis corrected
-base_mass_main_right[5, 5] = fs.j_normal_main + m_bar_main * cg_offset_main**2  # edgewise inertia, parallel-axis corrected
+base_mass_main_right[3, 3] = twin.j_spanwise_main + m_bar_main * cg_offset_main**2      # torsion inertia, parallel-axis corrected
+base_mass_main_right[5, 5] = twin.j_normal_main + m_bar_main * cg_offset_main**2  # edgewise inertia, parallel-axis corrected
 print("Main right wing diagonal mass matrix", base_mass_main_right)
 
-base_mass_main_left = np.diag([m_bar_main, m_bar_main, m_bar_main, fs.j_spanwise_main, fs.j_chordwise_main, fs.j_normal_main]) 
+base_mass_main_left = np.diag([m_bar_main, m_bar_main, m_bar_main, twin.j_spanwise_main, twin.j_chordwise_main, twin.j_normal_main]) 
 base_mass_main_left[2, 3] =  m_bar_main * cg_offset_main   # trans_z / torsion coupling (vertical translation - twist)
 base_mass_main_left[3, 2] =  m_bar_main * cg_offset_main   # symmetric (matrix must be symmetric)
 base_mass_main_left[0, 5] = -m_bar_main * cg_offset_main
@@ -338,8 +296,8 @@ base_mass_main_left[5, 0] = -m_bar_main * cg_offset_main
 
 # Parallel axis theorem on inertia terms because j_XXX_main is just the wing's polar moment of inertia about it's own centroid.
 # Mass matrix rotational block needs to be the inertia about the reference/elastic axis. Given the ccg_offset, this needs to be updated.
-base_mass_main_left[3, 3] = fs.j_spanwise_main + m_bar_main * cg_offset_main**2      # torsion inertia, parallel-axis corrected
-base_mass_main_left[5, 5] = fs.j_normal_main + m_bar_main * cg_offset_main**2        # edgewise inertia, parallel-axis corrected
+base_mass_main_left[3, 3] = twin.j_spanwise_main + m_bar_main * cg_offset_main**2      # torsion inertia, parallel-axis corrected
+base_mass_main_left[5, 5] = twin.j_normal_main + m_bar_main * cg_offset_main**2        # edgewise inertia, parallel-axis corrected
 print("Main left wing diagonal mass matrix", base_mass_main_left)
 
 base_mass_boom = np.diag([m_bar_boom,
@@ -353,9 +311,9 @@ print("Fuselage diagonal mass matrix", base_mass_boom)
 base_mass_tail = np.diag([m_bar_tail,
                           m_bar_tail,
                           m_bar_tail,
-                          fs.j_spanwise_tail, #j_bar_tail,
-                          fs.j_chordwise_tail, #j_bar_tail * 0.5,
-                          fs.j_normal_tail,]) #j_bar_tail * 0.5])
+                          twin.j_spanwise_tail, #j_bar_tail,
+                          twin.j_chordwise_tail, #j_bar_tail * 0.5,
+                          twin.j_normal_tail,]) #j_bar_tail * 0.5])
 print("Tail diagonal mass matrix", base_mass_tail) # NOTE: Used for tail and fin. Assumed that CG is on elastic axis. No tail/fin CG from ASWing file
 
 # PLACEHOLDERS
@@ -467,6 +425,43 @@ def generate_dyn_file():
             h5file.create_dataset(
                 'num_steps', data=n_tstep)
 
+def material_frame(e, i):
+    """Rotation from the element material frame to the A frame (same construction as SHARPy and aircraft_checks.py).
+    e = element, i = local node index (no structural twist in this model)."""
+    p0, p1 = np.array([x[conn[e, 0]], y[conn[e, 0]], z[conn[e, 0]]]), np.array([x[conn[e, 1]], y[conn[e, 1]], z[conn[e, 1]]])
+    t = (p1 - p0) / np.linalg.norm(p1 - p0)
+    zb = np.cross(t, frame_of_reference_delta[e, i])
+    zb /= np.linalg.norm(zb)
+    yb = np.cross(zb, t)
+    return np.column_stack([t, yb, zb])
+
+def place_lumped_masses_and_thrust():
+    """Attach every .asw point mass to the nearest node; the offset is stored in that node's material frame.
+    Thrust acts forward (-x_A) at the nodes that carry the two motors; app_forces are in the material frame."""
+    nodes_xyz = np.column_stack((x, y, z))
+    thrust_nodes_found = []
+    for k, pm in enumerate(lumped_mass_list):
+        attach_nodes = {'root': 0, 'kink_right': kink_node_right, 'kink_left': kink_node_left}
+        if pm['attach'] is not None:
+            node = attach_nodes[pm['attach']]
+        else:
+            node = int(np.argmin(np.linalg.norm(nodes_xyz - pm['pos'], axis=1)))
+        e, i = next((e, i) for e in range(n_elem) for i in range(n_node_elem) if conn[e, i] == node)   # first element with the node
+        R = material_frame(e, i)
+        lumped_mass_nodes[k] = node
+        lumped_mass[k] = pm['mass']
+        lumped_mass_position[k] = R.T @ (pm['pos'] - nodes_xyz[node])
+        lumped_mass_inertia[k] = np.diag(pm['inertia'])
+        lumped_mass_x_A[k] = pm['pos'][0]
+        if k in twin.motors:
+            thrust_nodes_found.append(node)
+            app_forces[node, 0:3] = thrust * (R.T @ np.array([-1.0, 0.0, 0.0]))
+    thrust_nodes.extend(thrust_nodes_found)
+    print("Point masses attached to nodes:", lumped_mass_nodes)
+    print("Thrust nodes:", thrust_nodes)
+
+
+thrust_nodes = []
 
 def generate_fem():
     stiffness[0, ...] = base_stiffness_main
@@ -495,8 +490,6 @@ def generate_fem():
     elem_stiffness[we:we + n_elem_main1] = 0
     elem_mass[we:we + n_elem_main1] = 0
     boundary_conditions[0] = 1
-    # remember this is in B FoR
-    app_forces[0] = [0, thrust, 0, 0, 0, 0] 
     we += n_elem_main1
     wn += n_node_main1
 
@@ -648,6 +641,8 @@ def generate_fem():
 
     assert we == n_elem and wn == n_node, "element/node bookkeeping mismatch: %d/%d elements, %d/%d nodes" % (we, n_elem, wn, n_node)
 
+    place_lumped_masses_and_thrust()
+
     with h5.File(route + '/' + case_name + '.fem.h5', 'a') as h5file:
         coordinates = h5file.create_dataset(
             'coordinates', data=np.column_stack((x, y, z)))
@@ -688,10 +683,7 @@ def generate_fem():
 
 
 def report_mass_and_cg():
-    """Mass and CG check (A frame: origin at node 0 / wing spar, x_A aft, y_A starboard, z_A up). Added for the twin-tail model:
-    the second boom + fin + tailplane adds mass well aft, so the CG (% MAC) must be checked before trusting trim results. [GAP-13]
-    Lumped masses at node 0 use the right-wing B frame, x_A = -y_B (as in the LLTA M1 audit). Chordwise offsets of the
-    handles/cameras (a few cm) are neglected here."""
+    """Mass and CG check (A frame: origin at node 0 / wing spar, x_A aft, y_A starboard, z_A up). Added for the twin-tail model:"""
     groups = {'wing': 0.0, 'boom (x2)': 0.0, 'tail+fin (x2 groups)': 0.0, 'lumped': 0.0}
     moment_x = 0.0
     for e in range(n_elem):
@@ -708,8 +700,7 @@ def report_mass_and_cg():
             groups['tail+fin (x2 groups)'] += m_e
         moment_x += m_e * x_e
     for i in range(n_lumped_mass):
-        n_i = lumped_mass_nodes[i]
-        x_i = x[n_i] - (lumped_mass_position[i][1] if n_i == 0 else 0.0)
+        x_i = lumped_mass_x_A[i]
         groups['lumped'] += lumped_mass[i]
         moment_x += lumped_mass[i] * x_i
     total = sum(groups.values())
@@ -718,32 +709,32 @@ def report_mass_and_cg():
     print("---- MASS / CG CHECK (full-scale twin-tail model) ----")
     for k, v in groups.items():
         print(f"  {k:24s}: {v:8.3f} kg")
-    print(f"  {'TOTAL':24s}: {total:8.3f} kg   (scaled single-boom LLTA target: {fs.aircraft_mass:.3f} kg, difference {total - fs.aircraft_mass:+.3f} kg = second boom/tail group + beam-mass bookkeeping)")
-    print(f"  CG: x_A = {x_cg:+.4f} m aft of the wing spar  ->  {pct_mac:.1f} % MAC   (LLTA/Voltitude flying range 35-43 % MAC)")
+    print(f"  {'TOTAL':24s}: {total:8.3f} kg   (.asw total: {twin.aircraft_mass:.3f} kg, difference {total - twin.aircraft_mass:+.3f} kg = wider tailplanes, 0.49 m against 0.24 m in the .asw)")
+    print(f"  CG: x_A = {x_cg:+.4f} m aft of the wing spar  ->  {pct_mac:.1f} % MAC   (Voltitude flying range 35-43 % MAC)")
     return total, x_cg, pct_mac
 
 
 def generate_aero_file():
     global x, y, z
     # control surfaces
-    n_control_surfaces = 2
+    n_control_surfaces = 6      # 0 elevator, 1 rudder, 2-5 wing flaps (right centre, right outer, left centre, left outer)
     control_surface = np.zeros((n_elem, n_node_elem), dtype=int) - 1
     control_surface_type = np.zeros((n_control_surfaces,), dtype=int)
     control_surface_deflection = np.zeros((n_control_surfaces,))
     control_surface_chord = np.zeros((n_control_surfaces,), dtype=int)
-    control_surface_hinge_coord = np.zeros((n_control_surfaces,), dtype=float)
+    #control_surface_hinge_coord = np.zeros((n_control_surfaces,), dtype=float) # Not used by SHARPy 2.4
 
     # control surface type 0 = static
     # control surface type 1 = dynamic
     control_surface_type[0] = 0
     control_surface_deflection[0] = cs_deflection # Converted at input from degrees to radians
-    control_surface_chord[0] = m # [GAP-9] full-chord elevator (LLTA modelling choice), shared by BOTH tailplanes. m is number of chordwise panels that contribute to the control surface m would be 100% of the chord, counted back from the trailing edge
-    control_surface_hinge_coord[0] = -0.25  # nondimensional wrt elastic axis (+ towards the trailing edge)
+    control_surface_chord[0] = m # all-moving elevator: 100% chord, shared by BOTH tailplanes (m panels counted back from the trailing edge). SHARPy pivots it about its leading edge.
+    #control_surface_hinge_coord[0] = -0.25  # nondimensional wrt elastic axis (+ towards the trailing edge)
 
     control_surface_type[1] = 0
     control_surface_deflection[1] = rudder_static_deflection
-    control_surface_chord[1] = m # [GAP-9] full-chord rudder, shared by BOTH fins
-    control_surface_hinge_coord[1] = -0.25  # nondimensional wrt elastic axis (+ towards the trailing edge)
+    control_surface_chord[1] = m # rudder: 100% chord, shared by BOTH tailplanes (m panels counted back from the trailing edge). SHARPy pivots it about its leading edge.
+    #control_surface_hinge_coord[1] = -0.25  # nondimensional wrt elastic axis (+ towards the trailing edge)
 
     # Surfaces: 0 right wing, 1 left wing, then for each boom group (starboard, port): fin, tailplane +y, tailplane -y.
     # Element ranges and node ids come from beam_registry (filled in generate_fem) instead of hand-counted we/wn offsets.
@@ -764,6 +755,7 @@ def generate_aero_file():
             chord[i_elem, i_local_node] = temp_chord[node_counter]
             elastic_axis[i_elem, i_local_node] = ea_main
             sweep[i_elem, i_local_node] = temp_sweep[node_counter]
+            twist[i_elem, i_local_node] = TWIST_SIGN * wing_incidence      # wing incidence to the fuselage
 
     #polars[0] = build_polar_from_aswing(dclda_wing, cl_max_wing, cl_min_wing, aoa_l0_deg_wing,
                                         #cm0=0.0, cd0=0.015,
@@ -785,9 +777,36 @@ def generate_aero_file():
             chord[i_elem, i_local_node] = temp_chord[node_counter]
             elastic_axis[i_elem, i_local_node] = ea_main
             sweep[i_elem, i_local_node] = -temp_sweep[node_counter]
+            twist[i_elem, i_local_node] = TWIST_SIGN * wing_incidence      # wing incidence to the fuselage
 
+    # WING FLAPS (the 'spoilerons', modelled as ailerons): four static surfaces, indices 2-5, one index each so they can
+    # move independently. Each is a flap on the rear cs_frac of the chord, spanning spoileron_len centred in its section.
+    # Positions are arc length along the wing beam from node 0, so the dihedral and the different inner/outer element
+    # lengths are handled. A flap covers whole elements: those whose midpoint lies inside its span (at least one).
+    n_panels_cs = int(round(twin.cs_frac * m))
+    if n_panels_cs < 1:
+        raise ValueError('cs_frac is smaller than one chordwise panel')
+    flaps = [(2, 'wing_right', 'centre'), (3, 'wing_right', 'outer'), (4, 'wing_left', 'centre'), (5, 'wing_left', 'outer')]
+    for idx, beam_name, sec in flaps:
+        we, we_end = beam_registry[beam_name]['elems']
+        seg = [np.linalg.norm(np.array([x[conn[e, 1]], y[conn[e, 1]], z[conn[e, 1]]]) -
+                            np.array([x[conn[e, 0]], y[conn[e, 0]], z[conn[e, 0]]])) for e in range(we, we_end)]
+        ends = np.cumsum(seg)
+        mids = ends - 0.5 * np.array(seg)
+        y0 = twin.section_start[sec] + (twin.section_len - twin.spoileron_len) / 2
+        y1 = y0 + twin.spoileron_len
+        chosen = [we + k for k in range(len(seg)) if y0 <= mids[k] < y1]
+        if not chosen:
+            chosen = [we + int(np.argmin(np.abs(mids - 0.5 * (y0 + y1))))]
+        control_surface[chosen, :] = idx
+        control_surface_type[idx] = 0                      # static
+        control_surface_deflection[idx] = 0.0
+        control_surface_chord[idx] = n_panels_cs           # hinge = front edge of the flap, x/c = 1 - n_panels_cs / m
+        print('flap', idx, beam_name, sec, 'elements', chosen[0], 'to', chosen[-1], 'modelled span %.3f m' % sum(seg[e - we] for e in chosen),
+            '(design %.3f m), chord %.0f%%' % (twin.spoileron_len, 100 * n_panels_cs / m))
+    
     # Tail groups. Every elevator (tailplane) shares control surface 0 and every rudder (fin) shares control surface 1,
-    # so the two elevators move together (symmetric, the trim variable) and the two rudders move together. [GAP-9]
+    # so the two elevators move together (symmetric, the trim variable) and the two rudders move together. 
     i_surf = 2
     for side in ['stbd', 'port']:
         # fin (airfoil 1)
@@ -872,8 +891,8 @@ def generate_aero_file():
         control_surface_deflection_input = h5file.create_dataset('control_surface_deflection',
                                                                  data=control_surface_deflection)
         control_surface_chord_input = h5file.create_dataset('control_surface_chord', data=control_surface_chord)
-        control_surface_hinge_coord_input = h5file.create_dataset('control_surface_hinge_coord',
-                                                                  data=control_surface_hinge_coord)
+        #control_surface_hinge_coord_input = h5file.create_dataset('control_surface_hinge_coord',
+        #                                                          data=control_surface_hinge_coord)
         control_surface_types_input = h5file.create_dataset('control_surface_type', data=control_surface_type)
 
         
@@ -992,7 +1011,7 @@ def generate_solver_file():
                                  #'correct_forces_settings': {'cd_from_cl': 'off',
                                                              #'moment_from_polar': 'off',
                                                              #'correct_lift': 'on',
-                                                             #'aoa_cl0': [], #fs.zero_alpha, # deg or rad?
+                                                             #'aoa_cl0': [], #twin.zero_alpha, # deg or rad?
                                                              #'skip_surfaces': [2, 3, 4],
                                                              #'write_induced_aoa': True}}
 
@@ -1002,6 +1021,7 @@ def generate_solver_file():
                               'initial_alpha': alpha,
                               'initial_deflection': cs_deflection,
                               'initial_thrust': thrust,
+                              'thrust_nodes': thrust_nodes,       # the two motors (at the kink nodes); 'thrust' is per motor
                               'save_info': True} # Horton example has additional settings defined:  'max_iter': 200, 'fz_tolerance': 1e-2, 'fx_tolerance': 1e-2,'m_tolerance': 1e-2}
 
     settings['NonLinearDynamicCoupledStep'] = {'print_info': 'off',
@@ -1155,6 +1175,8 @@ def generate_solver_file():
                                         'screen_output': True,
                                         'coefficients': True, #Was off, set to True for Horton example
                                         'S_ref': reference_area,
+                                        'b_ref': b_ref,
+                                        'c_ref': c_ref,
                                         'q_ref': 0.5 * rho * u_inf**2}
     
     #settings['PlotFlowField'] = {'velocity_field_input': u_inf}
